@@ -64,8 +64,8 @@
 
 <section id="library">
   <h1>Workshop Viewer</h1>
-  <p class="sub">Jobs Claude sends appear under Garage jobs; you can also paste one. Voice runs <b>offline on this laptop</b> — say <b>"page down"</b> / <b>"next"</b>, <b>"page up"</b> / <b>"back"</b>, <b>"read"</b>, <b>"first"</b>.</p>
-  <h2 style="font-size:20px;margin:0 0 6px">Garage jobs <button id="jobsRefresh" title="Check now" style="padding:4px 10px;font-size:15px">↻</button></h2>
+  <p class="sub">Jobs Claude sends appear under Workshop jobs; you can also paste one. Voice runs <b>offline on this laptop</b> — say <b>"page down"</b> / <b>"next"</b>, <b>"page up"</b> / <b>"back"</b>, <b>"read"</b>, <b>"first"</b>.</p>
+  <h2 style="font-size:20px;margin:0 0 6px">Workshop jobs <button id="jobsRefresh" title="Check now" style="padding:4px 10px;font-size:15px">↻</button></h2>
   <p id="jobsStatus" class="sub" style="margin:0 0 10px"></p>
   <ul id="jobs" class="doclist" style="margin-bottom:24px"></ul>
   <h2 style="font-size:20px;margin:0 0 10px">Paste a job</h2>
@@ -81,7 +81,7 @@
     <summary style="cursor:pointer;font-size:18px">Jobs repo setup</summary>
     <p class="sub" style="margin-top:10px">Private GitHub repo the jobs come from, and a fine-grained access token that can only <b>read contents</b> of that one repo. Stored on this laptop only.</p>
     <div class="row" style="margin:8px 0">
-      <input id="jobsRepo" placeholder="owner/repo" value="liquiddc/garage-jobs" style="flex:1;min-width:220px;font-size:16px;padding:10px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px">
+      <input id="jobsRepo" placeholder="owner/repo" value="liquiddc/workshop-jobs" style="flex:1;min-width:220px;font-size:16px;padding:10px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px">
       <input id="jobsToken" type="password" autocomplete="off" placeholder="github_pat_…" style="flex:2;min-width:260px;font-size:16px;padding:10px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px">
     </div>
     <div class="row" style="margin:0"><button id="jobsSave" class="primary">Save</button><button id="jobsForget">Forget token</button></div>
@@ -1200,13 +1200,14 @@
   function toggleListening() { if (listening || audio) stopListening(); else startListening(); }
   $('micBtn').onclick = toggleListening;
 
-  // ---------- garage jobs: polled from a private GitHub repo (jobs/*.md) ----------
+  // ---------- workshop jobs: polled from a private GitHub repo (jobs/*.md) ----------
   const JOBS_CFG = 'workshopViewer.jobs.v1', POLL_MS = 20000;
   const jobsCfg = (() => { try { return JSON.parse(localStorage.getItem(JOBS_CFG)) || {}; } catch { return {}; } })();
   let etag = null, firstSync = true, pending = [], polling = false;
   const isJob = d => String(d.id).startsWith('job:');
   const jobStatus = t => { $('jobsStatus').textContent = t; };
-  $('jobsRepo').value = jobsCfg.repo || 'liquiddc/garage-jobs';
+  if (jobsCfg.repo === 'liquiddc/workshop-jobs') jobsCfg.repo = 'liquiddc/workshop-jobs';   // renamed
+  $('jobsRepo').value = jobsCfg.repo || 'liquiddc/workshop-jobs';
   $('jobsSave').onclick = () => {
     jobsCfg.repo = $('jobsRepo').value.trim(); const t = $('jobsToken').value.trim();
     if (t) jobsCfg.token = t;

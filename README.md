@@ -2,7 +2,7 @@
 
 Single-page instructions viewer for the garage laptop (ChromeOS Flex).
 
-- Jobs arrive from the private `liquiddc/garage-jobs` repo (`jobs/*.md`, polled every 20 s with a read-only token kept in the browser), or can be pasted. Each numbered step gets its own full screen.
+- Jobs arrive from the private `liquiddc/workshop-jobs` repo (`jobs/*.md`, polled every 20 s with a read-only token kept in the browser), or can be pasted. Each numbered step gets its own full screen.
 - Offline voice paging via vosk-browser: "page down" / "next", "page up" / "back", "first", "read".
 - Keys: Space/arrows/PgUp/PgDn, Home/End, R = read aloud, M = mic, F = fullscreen, Esc = saved jobs.
 
