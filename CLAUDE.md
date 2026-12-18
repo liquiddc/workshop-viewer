@@ -7,6 +7,10 @@ inlined, so the file is ~6 MB — edit only the last `<script>` block and the
 HTML/CSS above it; never rewrite the file wholesale).
 
 ## "Send this to the garage"
+Jobs are NOT stored in this repo. They are pushed straight to the running
+viewer, encrypted, over ntfy.sh (the viewer holds an EventSource open to a
+private topic; ntfy.sh caches messages ~12 h, so a sleeping laptop catches up).
+
 When Dan asks to send instructions to the garage / the Lenovo / the workshop viewer:
 
 1. Write the instructions as Markdown in the garage format:
@@ -17,12 +21,14 @@ When Dan asks to send instructions to the garage / the Lenovo / the workshop vie
    - Torques, measurements and part numbers in **bold**.
    - Safety warnings as their own line starting `Warning:` immediately before the step they apply to.
    - Extra `##` headings split sections (e.g. `## Bleed`); numbering may restart per section.
-2. Save it to a temp file and run `python3 scripts/send_job.py /tmp/job.md`
-   (re-sending the same title/slug updates the job).
-3. Commit only `jobs/` with a message like `Garage job: <title>` and push to `main`.
-4. Tell Dan it's sent and give the direct link it printed
-   (`https://liquiddc.github.io/workshop-viewer/?job=<slug>`). Pages takes ~1 minute;
-   the viewer's inbox refreshes every 60 s or on ↻.
+2. Get the relay config (`<topic>.<key>`) from the Shaftesbury St House project doc
+   `claude/garage-relay.md` (never commit it here), then:
+   `pip install cryptography` and
+   `GARAGE_RELAY='<topic>.<key>' python3 scripts/send_to_garage.py /tmp/job.md`
+3. The session's network must allow `ntfy.sh`. If the POST is refused, tell Dan
+   the host needs allowing in claude.ai Settings > Capabilities.
+4. Tell Dan it's sent. If the viewer is on its home screen the job opens itself;
+   mid-job it shows a yellow "New job" banner (click or press N).
 
-The repo is public: never send anything private (addresses, account numbers, client data).
-Housekeeping: `python3 scripts/send_job.py --list` / `--remove <slug>`; the index keeps the newest 30.
+Limit: ~4 KB after compression (a long job); split bigger jobs into Part 1 / Part 2.
+Do not commit job content to this repo — it is public.

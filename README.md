@@ -2,12 +2,15 @@
 
 Single-page instructions viewer for the garage laptop (ChromeOS Flex).
 
-- Paste numbered instructions (Markdown from Claude works best); each step gets its own full screen.
+- Jobs arrive by direct send (below) or can be pasted; each numbered step gets its own full screen.
 - Offline voice paging via vosk-browser: "page down" / "next", "page up" / "back", "first", "read".
 - Keys: Space/arrows/PgUp/PgDn, Home/End, R = read aloud, M = mic, F = fullscreen, Esc = saved jobs.
 
-## Garage inbox
-Jobs in `jobs/` (listed in `jobs/index.json`) appear in the viewer's **Garage inbox**, refreshed every 60 s. Add one with `python3 scripts/send_job.py instructions.md`, commit and push; open directly with `?job=<slug>`. See CLAUDE.md for the format.
+## Direct send
+Jobs are pushed straight to the running viewer, AES-256-GCM encrypted, via an
+ntfy.sh topic (`scripts/send_to_garage.py`). Nothing is stored in this repo.
+Set up a device once by opening the app with `#relay=<topic>.<key>` in the URL;
+the fragment never leaves the browser and is removed after it is saved.
 
 ## Voice model
 The first time the mic is used, the page downloads `vosk-model-small-en-us-0.15.tar.gz` (~40 MB) and stores it in the browser; after that it works offline.

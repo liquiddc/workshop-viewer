@@ -71,8 +71,7 @@
     <button id="startBtn" class="primary">▶ Start</button>
     <button id="clearBtn">Clear</button>
   </div>
-  <h2 style="font-size:20px;margin:0 0 10px">Garage inbox <button id="refreshInbox" title="Refresh" style="padding:4px 10px;font-size:15px">↻</button></h2>
-  <ul id="inbox" class="doclist" style="margin-bottom:24px"></ul>
+  <p id="relayStatus" class="sub" style="margin:-8px 0 18px"></p>
   <h2 style="font-size:20px;margin:0 0 10px">Saved jobs</h2>
   <ul id="docs" class="doclist"></ul>
 </section>
@@ -83,6 +82,7 @@
     <div class="title" id="docTitle"></div>
     <div class="count" id="count"></div>
   </header>
+  <div id="banner" class="hidden" style="background:var(--accent);color:#111;font-weight:700;padding:10px 14px;cursor:pointer;font-size:20px"></div>
   <div id="progress"><div></div></div>
   <div id="stage">
     <div id="card"></div>
@@ -1013,7 +1013,7 @@
     if (!docs.length) { ul.innerHTML = '<li><span class="m">No saved jobs yet.</span></li>'; return; }
     docs.sort((a, b) => b.updated - a.updated).forEach(d => {
       const li = document.createElement('li');
-      li.innerHTML = `<span class="t"></span><span class="m">${new Date(d.updated).toLocaleDateString('en-AU')}</span>`;
+      li.innerHTML = `<span class="t"></span>${d.isNew ? '<span class="badge">NEW</span>' : ''}<span class="m">${new Date(d.updated).toLocaleDateString('en-AU')}</span>`;
       li.querySelector('.t').textContent = d.title;
       li.querySelector('.t').onclick = () => open(d);
       const del = document.createElement('button'); del.textContent = '🗑';
@@ -1022,7 +1022,7 @@
     });
   }
   function open(d) {
-    doc = d; d.updated = Date.now(); store.save(docs);
+    doc = d; d.updated = Date.now(); d.isNew = false; store.save(docs); hideBanner();
     cards = parse(d.text); pos = d.pos || 0;
     if (!cards.length) { alert('Nothing to show.'); return; }
     $('library').classList.add('hidden'); $('viewer').classList.remove('hidden');
@@ -1186,58 +1186,68 @@
   function toggleListening() { if (listening || audio) stopListening(); else startListening(); }
   $('micBtn').onclick = toggleListening;
 
-  // ---------- garage inbox (jobs/ folder in the repo, published by Pages) ----------
-  const inboxDocId = slug => 'inbox:' + slug;
-  let inboxList = [];
-  async function fetchInbox() {
-    const r = await fetch('jobs/index.json?t=' + Date.now(), { cache: 'no-store' });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const list = await r.json();
-    return Array.isArray(list) ? list : [];
+  // ---------- direct relay: encrypted jobs pushed via ntfy.sh ----------
+  // Configure once by opening the app with  #relay=<topic>.<base64url AES-256 key>
+  // The fragment never reaches any server; it is saved locally and removed from the URL.
+  const RELAY_CFG = 'workshopViewer.relay.v1', RELAY_SEEN = 'workshopViewer.relaySeen.v1';
+  const RELAY_HOST = 'https://ntfy.sh';
+  let relayKey = null, relaySource = null, pending = [];
+  const setRelayStatus = t => { $('relayStatus').textContent = t; };
+  function b64u(str) {
+    str = str.replace(/-/g, '+').replace(/_/g, '/'); while (str.length % 4) str += '=';
+    return Uint8Array.from(atob(str), c => c.charCodeAt(0));
   }
-  async function loadInbox() {
-    const ul = $('inbox');
-    if (location.protocol === 'file:') { ul.innerHTML = '<li><span class="m">The inbox works when the app is hosted.</span></li>'; return; }
-    try { inboxList = await fetchInbox(); }
-    catch { ul.innerHTML = '<li><span class="m">Couldn’t reach the inbox (offline?). Saved jobs still work.</span></li>'; return; }
-    ul.innerHTML = '';
-    if (!inboxList.length) { ul.innerHTML = '<li><span class="m">Nothing sent yet.</span></li>'; return; }
-    inboxList.forEach(j => {
-      const d = docs.find(x => x.id === inboxDocId(j.slug));
-      const isNew = !d || d.rev !== j.rev;
-      const li = document.createElement('li');
-      li.innerHTML = `<span class="t"></span>${isNew ? '<span class="badge">NEW</span>' : ''}<span class="m"></span>`;
-      li.querySelector('.t').textContent = j.title;
-      li.querySelector('.m').textContent = j.sent ? new Date(j.sent).toLocaleString('en-AU', { dateStyle: 'short', timeStyle: 'short' }) : '';
-      li.querySelector('.t').onclick = () => openInbox(j);
-      ul.appendChild(li);
-    });
-  }
-  async function openInbox(j) {
-    let text;
+  function relayConfig() {
     try {
-      const r = await fetch('jobs/' + j.file + '?t=' + Date.now(), { cache: 'no-store' });
-      if (!r.ok) throw 0;
-      text = await r.text();
-    } catch { alert('Couldn’t download that job.'); return; }
-    let d = docs.find(x => x.id === inboxDocId(j.slug));
-    if (!d) { d = { id: inboxDocId(j.slug), title: j.title, text, pos: 0, updated: Date.now(), rev: j.rev }; docs.push(d); }
-    else if (d.rev !== j.rev) { Object.assign(d, { text, title: j.title, rev: j.rev, pos: 0 }); }
-    store.save(docs);
-    open(d);
+      const h = new URLSearchParams(location.hash.slice(1)).get('relay');
+      if (h) { localStorage.setItem(RELAY_CFG, h); history.replaceState(null, '', location.pathname + location.search); }
+      return localStorage.getItem(RELAY_CFG);
+    } catch { return null; }
   }
-  $('refreshInbox').onclick = loadInbox;
-  setInterval(() => { if (!$('library').classList.contains('hidden')) loadInbox(); }, 60000);
-  const _toLibrary = toLibrary;
-  $('libBtn').onclick = () => { _toLibrary(); loadInbox(); };
-  addEventListener('keydown', e => { if (e.key === 'Escape') setTimeout(loadInbox, 0); });
-
-  // Direct link: ?job=<slug> opens that job straight away
-  (async () => {
-    const want = new URLSearchParams(location.search).get('job');
-    await loadInbox();
-    if (want) { const j = inboxList.find(x => x.slug === want); if (j) openInbox(j); }
-  })();
+  const seen = (() => { try { return new Set(JSON.parse(localStorage.getItem(RELAY_SEEN)) || []); } catch { return new Set(); } })();
+  const saveSeen = () => { try { localStorage.setItem(RELAY_SEEN, JSON.stringify([...seen].slice(-200))); } catch {} };
+  async function decryptJob(b64) {
+    const raw = b64u(b64), iv = raw.slice(0, 12), ct = raw.slice(12);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, relayKey, ct);
+    const txt = await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    return JSON.parse(txt);
+  }
+  function showBanner() {
+    const b = $('banner');
+    if (!pending.length) { b.classList.add('hidden'); return; }
+    b.textContent = `📥 New job: ${pending[pending.length - 1].title} — click or press N to open`;
+    b.classList.remove('hidden');
+  }
+  function hideBanner() { pending = pending.filter(d => d.isNew); showBanner(); }
+  $('banner').onclick = () => { const d = pending.pop(); if (d) open(d); };
+  addEventListener('keydown', e => { if ((e.key === 'n' || e.key === 'N') && pending.length) { const d = pending.pop(); open(d); } });
+  async function receive(msg) {
+    if (seen.has(msg.id)) return;
+    let job;
+    try { job = await decryptJob(msg.message); } catch { return; }   // not ours / tampered: ignore silently
+    seen.add(msg.id); saveSeen();
+    if (!job || !job.md) return;
+    const d = { id: 'relay:' + msg.id, title: job.title || titleOf(job.md), text: job.md, pos: 0,
+                updated: Date.now(), isNew: true };
+    docs.push(d); store.save(docs); beep();
+    if (!$('library').classList.contains('hidden')) { renderLibrary(); open(d); }   // idle on home screen: open it
+    else { pending.push(d); showBanner(); }                                         // mid-job: offer it
+  }
+  async function startRelay() {
+    const cfg = relayConfig();
+    if (!cfg || !cfg.includes('.')) { setRelayStatus('Direct send: not set up on this device.'); return; }
+    const [topic, k] = [cfg.slice(0, cfg.indexOf('.')), cfg.slice(cfg.indexOf('.') + 1)];
+    try { relayKey = await crypto.subtle.importKey('raw', b64u(k), 'AES-GCM', false, ['decrypt']); }
+    catch { setRelayStatus('Direct send: bad key — re-open the setup link.'); return; }
+    const connect = () => {
+      relaySource = new EventSource(`${RELAY_HOST}/${encodeURIComponent(topic)}/sse?since=12h`);
+      relaySource.onopen = () => setRelayStatus('📡 Direct send: connected — new jobs open here automatically.');
+      relaySource.onerror = () => setRelayStatus('📡 Direct send: reconnecting… (needs wifi)');
+      relaySource.onmessage = e => { try { const m = JSON.parse(e.data); if (m.event === 'message' && m.message) receive(m); } catch {} };
+    };
+    connect();
+  }
+  startRelay();
 
   renderLibrary();
 })();
