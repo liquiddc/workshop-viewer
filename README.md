@@ -10,4 +10,4 @@ Single-page instructions viewer for the garage laptop (ChromeOS Flex).
 The first time the mic is used, the page downloads `vosk-model-small-en-us-0.15.tar.gz` (~40 MB) and stores it in the browser; after that it works offline.
 It looks for a copy next to `index.html` first, then falls back to
 https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz.
-To remove that dependency, download that file and commit it to this repo root.
+The `Fetch Vosk speech model` GitHub Action downloads that file once and commits it to this repo root, so the app no longer depends on the third-party site. Re-run it from the Actions tab if the model file is ever deleted.

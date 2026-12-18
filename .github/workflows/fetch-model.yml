@@ -1,0 +1,40 @@
+name: Fetch Vosk speech model
+
+# Runs whenever this workflow file changes (or manually), downloads the
+# small English Vosk model in the tar.gz layout vosk-browser expects,
+# and commits it next to index.html so the app has no third-party dependency.
+on:
+  push:
+    paths:
+      - .github/workflows/fetch-model.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download model
+        run: |
+          set -euo pipefail
+          F=vosk-model-small-en-us-0.15.tar.gz
+          if [ -f "$F" ]; then echo "Model already present"; exit 0; fi
+          curl -fL --retry 3 -o "$F" "https://ccoreilly.github.io/vosk-browser/models/$F"
+          tar -tzf "$F" > /dev/null
+          SIZE=$(stat -c %s "$F"); echo "Size: $SIZE bytes"
+          [ "$SIZE" -gt 20000000 ] && [ "$SIZE" -lt 95000000 ]
+
+      - name: Commit model
+        run: |
+          set -euo pipefail
+          F=vosk-model-small-en-us-0.15.tar.gz
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$F"
+          if git diff --cached --quiet; then echo "Nothing to commit"; exit 0; fi
+          git commit -m "Add Vosk small English speech model (self-hosted)"
+          git push
