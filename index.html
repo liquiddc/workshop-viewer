@@ -64,15 +64,28 @@
 
 <section id="library">
   <h1>Workshop Viewer</h1>
-  <p class="sub">Paste instructions (Markdown from Claude works best), then Start. Voice runs <b>offline on this laptop</b> — say <b>"page down"</b> / <b>"next"</b>, <b>"page up"</b> / <b>"back"</b>, <b>"read"</b>, <b>"first"</b>.</p>
+  <p class="sub">Jobs Claude sends appear under Garage jobs; you can also paste one. Voice runs <b>offline on this laptop</b> — say <b>"page down"</b> / <b>"next"</b>, <b>"page up"</b> / <b>"back"</b>, <b>"read"</b>, <b>"first"</b>.</p>
+  <h2 style="font-size:20px;margin:0 0 6px">Garage jobs <button id="jobsRefresh" title="Check now" style="padding:4px 10px;font-size:15px">↻</button></h2>
+  <p id="jobsStatus" class="sub" style="margin:0 0 10px"></p>
+  <ul id="jobs" class="doclist" style="margin-bottom:24px"></ul>
+  <h2 style="font-size:20px;margin:0 0 10px">Paste a job</h2>
   <textarea id="input" placeholder="Paste instructions here…"></textarea>
   <div class="row">
     <button id="pasteBtn">📋 Paste from clipboard</button>
     <button id="startBtn" class="primary">▶ Start</button>
     <button id="clearBtn">Clear</button>
   </div>
-  <h2 style="font-size:20px;margin:0 0 10px">Saved jobs</h2>
+  <h2 style="font-size:20px;margin:0 0 10px">Pasted jobs</h2>
   <ul id="docs" class="doclist"></ul>
+  <details id="jobsSetup" style="margin-top:28px">
+    <summary style="cursor:pointer;font-size:18px">Jobs repo setup</summary>
+    <p class="sub" style="margin-top:10px">Private GitHub repo the jobs come from, and a fine-grained access token that can only <b>read contents</b> of that one repo. Stored on this laptop only.</p>
+    <div class="row" style="margin:8px 0">
+      <input id="jobsRepo" placeholder="owner/repo" value="liquiddc/garage-jobs" style="flex:1;min-width:220px;font-size:16px;padding:10px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px">
+      <input id="jobsToken" type="password" autocomplete="off" placeholder="github_pat_…" style="flex:2;min-width:260px;font-size:16px;padding:10px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px">
+    </div>
+    <div class="row" style="margin:0"><button id="jobsSave" class="primary">Save</button><button id="jobsForget">Forget token</button></div>
+  </details>
 </section>
 
 <section id="viewer" class="hidden">
@@ -81,6 +94,7 @@
     <div class="title" id="docTitle"></div>
     <div class="count" id="count"></div>
   </header>
+  <div id="banner" class="hidden" style="background:var(--accent);color:#111;font-weight:700;padding:10px 14px;cursor:pointer;font-size:20px"></div>
   <div id="progress"><div></div></div>
   <div id="stage">
     <div id="card"></div>
@@ -1007,9 +1021,11 @@
     return (h ? h[1] : first).replace(/[#*`]/g, '').trim().slice(0, 80);
   }
   function renderLibrary() {
+    renderJobs();
     const ul = $('docs'); ul.innerHTML = '';
-    if (!docs.length) { ul.innerHTML = '<li><span class="m">No saved jobs yet.</span></li>'; return; }
-    docs.sort((a, b) => b.updated - a.updated).forEach(d => {
+    const mine = docs.filter(d => !String(d.id).startsWith('job:'));
+    if (!mine.length) { ul.innerHTML = '<li><span class="m">No pasted jobs yet.</span></li>'; return; }
+    mine.sort((a, b) => b.updated - a.updated).forEach(d => {
       const li = document.createElement('li');
       li.innerHTML = `<span class="t"></span>${d.isNew ? '<span class="badge">NEW</span>' : ''}<span class="m">${new Date(d.updated).toLocaleDateString('en-AU')}</span>`;
       li.querySelector('.t').textContent = d.title;
@@ -1020,7 +1036,7 @@
     });
   }
   function open(d) {
-    doc = d; d.updated = Date.now(); d.isNew = false; store.save(docs);
+    doc = d; d.updated = Date.now(); d.isNew = false; store.save(docs); dropPending(d);
     cards = parse(d.text); pos = d.pos || 0;
     if (!cards.length) { alert('Nothing to show.'); return; }
     $('library').classList.add('hidden'); $('viewer').classList.remove('hidden');
@@ -1183,6 +1199,99 @@
   }
   function toggleListening() { if (listening || audio) stopListening(); else startListening(); }
   $('micBtn').onclick = toggleListening;
+
+  // ---------- garage jobs: polled from a private GitHub repo (jobs/*.md) ----------
+  const JOBS_CFG = 'workshopViewer.jobs.v1', POLL_MS = 20000;
+  const jobsCfg = (() => { try { return JSON.parse(localStorage.getItem(JOBS_CFG)) || {}; } catch { return {}; } })();
+  let etag = null, firstSync = true, pending = [], polling = false;
+  const isJob = d => String(d.id).startsWith('job:');
+  const jobStatus = t => { $('jobsStatus').textContent = t; };
+  $('jobsRepo').value = jobsCfg.repo || 'liquiddc/garage-jobs';
+  $('jobsSave').onclick = () => {
+    jobsCfg.repo = $('jobsRepo').value.trim(); const t = $('jobsToken').value.trim();
+    if (t) jobsCfg.token = t;
+    try { localStorage.setItem(JOBS_CFG, JSON.stringify(jobsCfg)); } catch {}
+    $('jobsToken').value = ''; $('jobsSetup').open = false; etag = null; poll();
+  };
+  $('jobsForget').onclick = () => {
+    delete jobsCfg.token; try { localStorage.setItem(JOBS_CFG, JSON.stringify(jobsCfg)); } catch {}
+    jobStatus('Token removed.');
+  };
+  function gh(path, extra = {}) {
+    return fetch(`https://api.github.com/repos/${jobsCfg.repo}/contents/${path}`, {
+      cache: 'no-store',
+      headers: { Authorization: 'Bearer ' + jobsCfg.token, 'X-GitHub-Api-Version': '2022-11-28', ...extra } });
+  }
+  function renderJobs() {
+    const ul = $('jobs'); ul.innerHTML = '';
+    const list = docs.filter(isJob).sort((a, b) => b.id.localeCompare(a.id));   // file names start with a date
+    if (!list.length) { ul.innerHTML = '<li><span class="m">No jobs in the repo.</span></li>'; return; }
+    list.forEach(d => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="t"></span>${d.isNew ? '<span class="badge">NEW</span>' : ''}<span class="m"></span>`;
+      li.querySelector('.t').textContent = d.title;
+      li.querySelector('.m').textContent = d.id.slice(4, 14).match(/^\d{4}-\d\d-\d\d$/) ? d.id.slice(4, 14) : '';
+      li.querySelector('.t').onclick = () => open(d);
+      ul.appendChild(li);
+    });
+  }
+  function showBanner() {
+    const b = $('banner');
+    if (!pending.length) { b.classList.add('hidden'); return; }
+    b.textContent = `📥 New job: ${pending[pending.length - 1].title} — click or press N to open`;
+    b.classList.remove('hidden');
+  }
+  function dropPending(d) { pending = pending.filter(x => x !== d); showBanner(); }
+  $('banner').onclick = () => { const d = pending[pending.length - 1]; if (d) open(d); };
+  addEventListener('keydown', e => {
+    if ((e.key === 'n' || e.key === 'N') && pending.length && !$('viewer').classList.contains('hidden')) open(pending[pending.length - 1]);
+  });
+  async function poll() {
+    if (polling) return;
+    if (location.protocol === 'file:') { jobStatus('Repo jobs work when the app is hosted.'); return; }
+    if (!jobsCfg.repo || !jobsCfg.token) { jobStatus('Not connected — open “Jobs repo setup” at the bottom.'); return; }
+    polling = true;
+    try {
+      const r = await gh('jobs', etag ? { 'If-None-Match': etag } : {});
+      if (r.status === 304) { jobStatus('✓ Up to date · checks every 20 s'); return; }
+      if (r.status === 401) { jobStatus('Token rejected — re-enter it in setup.'); return; }
+      if (r.status === 403 || r.status === 429) { jobStatus('GitHub rate limit — will retry.'); return; }
+      let files = [];
+      if (r.status === 404) files = [];                         // no jobs folder yet
+      else if (!r.ok) { jobStatus('GitHub error ' + r.status + ' — will retry.'); return; }
+      else { etag = r.headers.get('ETag'); files = (await r.json()).filter(f => f.type === 'file' && /\.md$/i.test(f.name)); }
+      const arrived = [];
+      for (const f of files) {
+        const id = 'job:' + f.name;
+        let d = docs.find(x => x.id === id);
+        if (d && d.rev === f.sha) continue;
+        const raw = await gh('jobs/' + encodeURIComponent(f.name), { Accept: 'application/vnd.github.raw+json' });
+        if (!raw.ok) continue;
+        const text = await raw.text();
+        if (!d) { d = { id, pos: 0 }; docs.push(d); }
+        Object.assign(d, { title: titleOf(text), text, rev: f.sha, pos: 0, updated: Date.now(), isNew: true });
+        arrived.push(d);
+      }
+      const names = new Set(files.map(f => 'job:' + f.name));
+      docs = docs.filter(d => !isJob(d) || names.has(d.id));   // removed from repo -> removed here
+      pending = pending.filter(d => docs.includes(d));
+      store.save(docs);
+      jobStatus('✓ Up to date · checks every 20 s');
+      const wasFirst = firstSync; firstSync = false;
+      if (arrived.length && !wasFirst) {
+        beep();
+        const newest = arrived.sort((a, b) => b.id.localeCompare(a.id))[0];
+        if (!$('library').classList.contains('hidden')) open(newest);   // idle on home screen: open it
+        else { pending.push(...arrived.filter(d => d !== doc)); showBanner(); }
+      }
+      if (!$('library').classList.contains('hidden')) renderLibrary();
+    } catch { jobStatus('Offline — will retry. Jobs already here still work.'); }
+    finally { polling = false; }
+  }
+  $('jobsRefresh').onclick = () => { etag = null; poll(); };
+  setInterval(() => { if (document.visibilityState === 'visible') poll(); }, POLL_MS);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') poll(); });
+  poll();
 
   renderLibrary();
 })();
