@@ -105,7 +105,7 @@
     <button id="prevBtn">◀ Back</button>
     <button id="nextBtn" class="primary">Next ▶</button>
     <button id="readBtn">🔊 Read</button>
-    <button id="micBtn">🎤 Voice off</button>
+    <button id="micBtn" title="Voice on/off (Space or M)">🎤 Voice off</button>
     <div class="heard" id="heard"></div>
     <button id="fsBtn" title="Fullscreen (F)">⛶</button>
   </footer>
@@ -1070,7 +1070,12 @@
   addEventListener('keydown', e => {
     if ($('viewer').classList.contains('hidden')) return;
     const k = e.key;
-    if (['PageDown', 'ArrowRight', 'ArrowDown', ' ', 'Enter'].includes(k)) { e.preventDefault(); go(1); }
+    if (k === ' ') {                     // Space = voice on/off
+      e.preventDefault();
+      if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();
+      if (!e.repeat) toggleListening();
+    }
+    else if (['PageDown', 'ArrowRight', 'ArrowDown', 'Enter'].includes(k)) { e.preventDefault(); go(1); }
     else if (['PageUp', 'ArrowLeft', 'ArrowUp', 'Backspace'].includes(k)) { e.preventDefault(); go(-1); }
     else if (k === 'Home') { pos = 0; show(true); }
     else if (k === 'End') { pos = cards.length - 1; show(true); }

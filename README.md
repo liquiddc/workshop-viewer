@@ -4,7 +4,7 @@ Single-page instructions viewer for the garage laptop (ChromeOS Flex).
 
 - Jobs arrive from the private `liquiddc/workshop-jobs` repo (`jobs/*.md`, polled every 20 s with a read-only token kept in the browser), or can be pasted. Each numbered step gets its own full screen.
 - Offline voice paging via vosk-browser: "page down" / "next", "page up" / "back", "first", "read", "job list" / "home" (back to the job list).
-- Keys: Space/arrows/PgUp/PgDn, Home/End, R = read aloud, M = mic, F = fullscreen, Esc = saved jobs.
+- Keys: arrows/PgUp/PgDn/Enter = page, Home/End, Space or M = voice on/off, R = read aloud, F = fullscreen, Esc = saved jobs.
 
 ## Voice model
 The first time the mic is used, the page downloads `vosk-model-small-en-us-0.15.tar.gz` (~40 MB) and stores it in the browser; after that it works offline.
